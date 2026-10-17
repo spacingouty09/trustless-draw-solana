@@ -184,7 +184,8 @@ does it from public chain data alone.
 - **After results, it stays live for the campaign's grace period.** Each campaign fixes its own
   `close_grace_period` at creation: it's on the campaign account before anyone enters, and nobody
   can shorten it later. The program enforces a 2-day minimum; new campaigns default to 30 days
-  (`ENTRY_CLOSE_GRACE_DAYS`, see `architecture.md` → Configuration).
+  (`ENTRY_CLOSE_GRACE_PERIOD`, see `architecture.md` → Configuration). The devnet deployment is a
+  testing build with a 60-second minimum instead, so the whole lifecycle can be tried in minutes.
 - **Then it can be closed, to return its rent.** An entry account holds a rent deposit of about
   0.0017 SOL, paid by the verifier when the participant joined. `close_entry` returns it to the
   verifier and nowhere else; the program fixes the destination. It's a permissionless crank like

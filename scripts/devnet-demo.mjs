@@ -4,8 +4,8 @@
 //
 //   node scripts/devnet-demo.mjs
 //
-// Env: ENTRY_CLOSE_GRACE_DAYS (default 30, minimum 2) sets the campaign's
-// close grace period; RPC_URL points it at another cluster (default devnet);
+// Env: ENTRY_CLOSE_GRACE_PERIOD (default 30d; e.g. 1m against a short-grace
+// testing build) sets the campaign's close grace period; RPC_URL points it at another cluster (default devnet);
 // KEYPAIR is the funding authority (default ~/.config/solana/id.json).
 import { Keypair, SystemProgram, Transaction, sendAndConfirmTransaction } from "@solana/web3.js";
 import {
@@ -19,6 +19,7 @@ import {
   entryPda,
   explorerUrl,
   fetchCampaign,
+  fmtDuration,
   fmtTime,
   joinCampaignIx,
   loadKeypair,
@@ -79,7 +80,7 @@ async function main() {
   console.log(
     `Prize: ${prizeAmount / 1e9} SOL, ${numWinners} winners, closes at ${targetEntryCount} entries`,
   );
-  console.log(`Entries closable ${closeGracePeriod / 86400} days after the draw\n`);
+  console.log(`Entries closable ${fmtDuration(closeGracePeriod)} after the draw\n`);
 
   // --- create_campaign ---
   await send(

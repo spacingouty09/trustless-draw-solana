@@ -16,6 +16,7 @@ import {
   entryPda,
   explorerUrl,
   fetchCampaign,
+  fmtDuration,
   fmtTime,
   historyOf,
   readTransaction,
@@ -33,7 +34,7 @@ async function checkDraw(campaign, c) {
   console.log(`  ${explorerUrl("address", campaign.toBase58())}`);
   console.log(`  state ${c.state}, ${c.entryCount} entries, ${c.numWinners} winner(s)`);
   if (c.closeGracePeriod != null) {
-    console.log(`  close grace period: ${Number(c.closeGracePeriod) / 86400} days after the draw`);
+    console.log(`  close grace period: ${fmtDuration(c.closeGracePeriod)} after the draw`);
   }
   if (c.state !== "Completed") {
     console.log("  draw: not resolved yet — no entry can be closed before it is");

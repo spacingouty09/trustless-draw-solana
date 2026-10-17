@@ -18,6 +18,8 @@ idl-build = ["anchor-lang/idl-build"]
 anchor-debug = []
 custom-heap = []
 custom-panic = []
+# Testing builds only: lowers MIN_CLOSE_GRACE_PERIOD_SECS to 60s (see constants.rs).
+short-grace = []
 
 
 [dependencies]

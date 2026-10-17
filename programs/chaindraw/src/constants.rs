@@ -18,7 +18,15 @@ pub const DRAW_DELAY_SLOTS: u64 = 40;
 /// results is when a draw gets the most scrutiny, so entries stay live
 /// lookups for at least this long. Each campaign picks its own value at
 /// creation; this is only the floor the program enforces.
+#[cfg(not(feature = "short-grace"))]
 pub const MIN_CLOSE_GRACE_PERIOD_SECS: i64 = 2 * 24 * 60 * 60;
+
+/// Testing builds only (`anchor build -- --features short-grace`, used for
+/// the devnet deployment): a one-minute floor, so the whole entry lifecycle
+/// including close_entry can be exercised in one sitting. Never deploy a
+/// build with this feature to mainnet.
+#[cfg(feature = "short-grace")]
+pub const MIN_CLOSE_GRACE_PERIOD_SECS: i64 = 60;
 
 /// Well-known address of the SlotHashes sysvar.
 pub const SLOT_HASHES_SYSVAR_ID: &str = "SysvarS1otHashes111111111111111111111111111";

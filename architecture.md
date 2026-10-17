@@ -139,7 +139,7 @@ Returns an entry account's rent deposit (~0.0017 SOL) once nobody needs the live
 
 - **Permissionless crank**, like the draw and payouts (`scripts/close-entries.mjs`). The refund destination is fixed to `campaign.verifier`, the account that paid the rent in `join_campaign`, whoever submits it.
 - **Never while participants wait:** rejected unless `campaign.state == completed` (`DrawNotCompleted`).
-- **Grace period after results:** rejected until `completed_at + close_grace_period` (`GracePeriodNotOver`). Right after results is when a draw gets the most scrutiny — participants check their entry, audiences audit big giveaways in one bulk query, disputes get investigated — so entries stay live, one-lookup accounts through that window. Each campaign sets its period at creation, so it's visible before anyone enters and can't be shortened later; the program enforces a minimum of `MIN_CLOSE_GRACE_PERIOD_SECS` (2 days), and campaign creation defaults to 30 days (`ENTRY_CLOSE_GRACE_DAYS`). The cost of a longer period is only that deposits come back later.
+- **Grace period after results:** rejected until `completed_at + close_grace_period` (`GracePeriodNotOver`). Right after results is when a draw gets the most scrutiny — participants check their entry, audiences audit big giveaways in one bulk query, disputes get investigated — so entries stay live, one-lookup accounts through that window. Each campaign sets its period at creation, so it's visible before anyone enters and can't be shortened later; the program enforces a minimum of `MIN_CLOSE_GRACE_PERIOD_SECS` (2 days), and campaign creation defaults to 30 days (`ENTRY_CLOSE_GRACE_PERIOD`). Testing builds (`anchor build -- --features short-grace`) lower the minimum to 60 seconds so `close_entry` can be exercised in one sitting; the devnet deployment is one, and a mainnet build must never be. Run `cargo test -p chaindraw` with the same features as the `.so` it loads. The cost of a longer period is only that deposits come back later.
 - **Never strands a prize:** a winning entry can't be closed until `claim_prize` has paid it (`PrizeNotClaimed`).
 - **No re-entry:** a closed entry's PDA can't be re-created, because `join_campaign` requires an open campaign.
 
@@ -193,7 +193,7 @@ The Solana wallet stack (`@solana/web3.js`, wallet adapters, `rpc-websockets`) i
 | `SUPABASE_SERVICE_ROLE_KEY` | server | admin client (RLS bypass) — required for auth + writes |
 | `SOLANA_RPC` | server | upstream RPC for the proxy (currently public devnet) |
 | `VITE_PRODUCT_NAME` | build (client + server) | display name; code default `"Fairseed"`. Inlined at build time, so changing it on Vercel only takes effect after a **redeploy** |
-| `ENTRY_CLOSE_GRACE_DAYS` | campaign creation (`scripts/` today, the server once M2 wires the program) | default close grace period for new campaigns, in days; default `30`, minimum `2` (enforced by the program). Stored per campaign at creation, so changing it never affects existing campaigns |
+| `ENTRY_CLOSE_GRACE_PERIOD` | campaign creation (`scripts/` today, the server once M2 wires the program) | default close grace period for new campaigns: a number and a unit (`s`, `m`, `h`, `d`); default `30d`. The program enforces the minimum (2 days, or 60s in `short-grace` testing builds). Stored per campaign at creation, so changing it never affects existing campaigns |
 | `RPC_URL` | `scripts/` only | cluster the ops scripts talk to; default public devnet. Unrelated to `SOLANA_RPC` |
 
 ## Deployment

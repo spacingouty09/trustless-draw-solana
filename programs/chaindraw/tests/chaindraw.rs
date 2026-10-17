@@ -846,6 +846,35 @@ fn create_campaign_rejects_grace_period_below_minimum() {
     assert!(logs_contain(&res, "GracePeriodTooShort"));
 }
 
+// Holds for both builds: 2 days normally, 60s with `--features short-grace`.
+// Run `cargo test` with the same features the loaded .so was built with.
+#[test]
+fn create_campaign_accepts_exactly_the_minimum_grace_period() {
+    let mut svm = new_svm();
+    let authority = Keypair::new();
+    svm.airdrop(&authority.pubkey(), 10 * ONE_SOL).unwrap();
+    let campaign_id = 1u64;
+    let campaign = campaign_pda(&authority.pubkey(), campaign_id);
+
+    let ix = create_campaign_ix(
+        &authority,
+        campaign,
+        campaign_id,
+        Keypair::new().pubkey(),
+        0,
+        NOW,
+        time_trigger(NOW + 3600),
+        1,
+        chaindraw::constants::MIN_CLOSE_GRACE_PERIOD_SECS,
+    );
+    let res = send(&mut svm, ix, &authority, &[]);
+    assert!(res.is_ok(), "create_campaign failed: {res:?}");
+    assert_eq!(
+        get_campaign(&svm, &campaign).close_grace_period,
+        chaindraw::constants::MIN_CLOSE_GRACE_PERIOD_SECS
+    );
+}
+
 // ---------------------------------------------------------------------
 // Audit trail — what a participant can still check after entries close.
 // ---------------------------------------------------------------------

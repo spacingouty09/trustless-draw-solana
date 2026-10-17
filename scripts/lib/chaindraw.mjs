@@ -26,22 +26,36 @@ export const RPC_URL = process.env.RPC_URL || DEVNET_RPC;
 export const conn = new Connection(RPC_URL, "confirmed");
 
 // Default close grace period for new campaigns, overridable with
-// ENTRY_CLOSE_GRACE_DAYS. Each campaign stores its own value at creation, so
-// changing this only affects campaigns created afterwards.
-export const DEFAULT_CLOSE_GRACE_DAYS = 30;
-// MIN_CLOSE_GRACE_PERIOD_SECS in programs/chaindraw/src/constants.rs — the
-// program rejects anything shorter; checked here too for a clearer error.
-export const MIN_CLOSE_GRACE_DAYS = 2;
+// ENTRY_CLOSE_GRACE_PERIOD: a number and a unit — s, m, h or d (30d, 12h, 1m).
+// Each campaign stores its own value at creation, so changing this only
+// affects campaigns created afterwards. The program enforces the minimum
+// (MIN_CLOSE_GRACE_PERIOD_SECS: 2 days, or 60s in short-grace testing builds)
+// and rejects anything shorter with GracePeriodTooShort.
+export const DEFAULT_CLOSE_GRACE_PERIOD = "30d";
+const UNIT_SECS = { s: 1, m: 60, h: 60 * 60, d: 24 * 60 * 60 };
 
 export function closeGracePeriodSecs(env = process.env) {
-  const raw = env.ENTRY_CLOSE_GRACE_DAYS;
-  const days = raw === undefined || raw === "" ? DEFAULT_CLOSE_GRACE_DAYS : Number(raw);
-  if (!Number.isFinite(days) || days < MIN_CLOSE_GRACE_DAYS) {
+  const raw = env.ENTRY_CLOSE_GRACE_PERIOD || DEFAULT_CLOSE_GRACE_PERIOD;
+  const match = /^(\d+(?:\.\d+)?)([smhd])$/.exec(raw.trim());
+  if (!match || Number(match[1]) <= 0) {
     throw new Error(
-      `ENTRY_CLOSE_GRACE_DAYS must be a number of days, at least ${MIN_CLOSE_GRACE_DAYS} (got "${raw}")`,
+      `ENTRY_CLOSE_GRACE_PERIOD must be a number and a unit (s, m, h or d), e.g. 30d or 1m (got "${raw}")`,
     );
   }
-  return Math.round(days * 24 * 60 * 60);
+  return Math.round(Number(match[1]) * UNIT_SECS[match[2]]);
+}
+
+/** 2592000 → "30 days", 60 → "1 minute". */
+export function fmtDuration(secs) {
+  const n = Number(secs);
+  const units = [
+    ["day", UNIT_SECS.d],
+    ["hour", UNIT_SECS.h],
+    ["minute", UNIT_SECS.m],
+    ["second", 1],
+  ];
+  const [unit, size] = units.find(([, size]) => n >= size && n % size === 0) ?? ["second", 1];
+  return `${n / size} ${unit}${n / size === 1 ? "" : "s"}`;
 }
 
 const sha256 = (s) => createHash("sha256").update(s).digest();
