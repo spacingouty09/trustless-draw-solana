@@ -98,6 +98,10 @@ private key needed, only the addresses and signatures listed here.
 | Explorer | [program](https://explorer.solana.com/address/mVfGuxEb9jWRWpf2n7wzRmEESqdvCWaBx9zQCALuJWz?cluster=devnet) |
 | Source | [`programs/chaindraw/src`](programs/chaindraw/src) |
 
+The devnet deployment is still the M1 build. Stored draw randomness, entry records and
+`close_entry` (see [Checking your entry](#checking-your-entry-before-and-after-results)) are in the
+source and its test suite but not deployed yet, so the demo campaign below doesn't have them.
+
 ### The demo campaign
 
 Run via [`scripts/devnet-demo.mjs`](scripts/devnet-demo.mjs) — a standalone script using only
@@ -155,16 +159,57 @@ money. Payout is a distinct, per-winner step, on purpose:
   equal `entry.participant` — there's no way to redirect a winner's payout to a different address,
   regardless of who submits the `claim_prize` transaction or what account list they attempt to pass.
 
+### Checking your entry, before and after results
+
+Every entry is an on-chain `Entry` account at an address derived from the campaign and the
+participant's wallet, so anyone can look it up. `node scripts/verify-campaign.mjs <campaign> <wallet>`
+does it from public chain data alone.
+
+- **While you wait for results, your entry is a live account and nothing can remove it.**
+  `close_entry` is rejected until the draw has completed (`DrawNotCompleted`).
+- **After results, it stays live for the campaign's grace period.** Each campaign fixes its own
+  `close_grace_period` at creation: it's on the campaign account before anyone enters, and nobody
+  can shorten it later. The program enforces a 2-day minimum; new campaigns default to 30 days
+  (`ENTRY_CLOSE_GRACE_DAYS`, see `architecture.md` → Configuration).
+- **Then it can be closed, to return its rent.** An entry account holds a rent deposit of about
+  0.0017 SOL, paid by the verifier when the participant joined. `close_entry` returns it to the
+  verifier and nowhere else; the program fixes the destination. It's a permissionless crank like
+  the draw and payouts: `node scripts/close-entries.mjs <campaign>`. A winning entry can't be
+  closed until its prize is paid (`PrizeNotClaimed`).
+- **The record outlives the account.** `join_campaign` records an `EntryCreated` event (wallet,
+  `entry_index`, verification hash, join time) in the join transaction itself, and the entry's
+  address keeps its transaction history after the account is closed. `verify-campaign.mjs` reads
+  the live account while it exists and that join record either way, and checks they agree.
+
+Both events are written with Anchor's `emit_cpi!`, as instruction data in the transaction rather
+than log lines, which RPC nodes can truncate. An event only counts if it was invoked on this
+program and signed by its event authority, which no other program can do. Reading a closed entry's
+record means reading transaction history, so for old campaigns use an RPC that keeps full history.
+
 ### Recompute the draw yourself — the actual trust claim
 
-The draw isn't "trust us, the backend picked fairly" — it's independently recomputable by anyone
-from two pieces of public on-chain data:
+The draw isn't "trust us, the backend picked fairly" — it's recomputable by anyone from public
+on-chain data:
 
 1. The campaign account's `randomness_target_slot` field (committed by `request_draw`, **before**
    that slot existed — so nobody, including the campaign's own creator, could have known its hash
    in advance).
-2. That slot's hash, from the `SlotHashes` sysvar (`SysvarS1otHashes111111111111111111111111111`)
-   — a real, retrievable-forever piece of Solana chain history, not something any program controls.
+2. That slot's hash as the program read it from the `SlotHashes` sysvar
+   (`SysvarS1otHashes111111111111111111111111111`), not something any program controls.
+
+Point 2 has a catch the M1 program didn't handle. `SlotHashes` only holds the most recent 512
+slots (a few minutes), and the hash it holds isn't the one public RPC returns for that slot later:
+`getBlock(486625189)` gives `3e68acc2…5fb3`, not the `3865ac96…7df1` this draw used. So for the
+demo campaign above, the hash below is the value captured when the draw ran, and you're trusting
+this README for it. The program now stores that hash on the campaign account (`randomness`) and
+records it again in a `DrawResolved` event, so for campaigns created by the current build the whole
+check runs from chain data alone:
+
+```bash
+node scripts/verify-campaign.mjs <campaign-address>
+```
+
+For the demo campaign, by hand:
 
 ```
 target_slot = 486625189
@@ -194,7 +239,8 @@ import("@solana/web3.js").then(async ({Connection, PublicKey}) => {
 ```
 
 (Byte offsets assume this campaign's response-based `EndingTrigger` — see
-`decodeCampaign()` in `scripts/devnet-demo.mjs` for the general, correctly-cursor-based parser.)
+`decodeCampaign()` in `scripts/lib/chaindraw.mjs` for the general, correctly-cursor-based parser.
+The fields added since M1 are appended at the end, so these offsets hold for new campaigns too.)
 
 ### Honest trust-tier note
 

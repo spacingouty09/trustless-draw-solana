@@ -13,5 +13,12 @@ pub const MAX_WINNERS: u8 = 50;
 /// when committed, short enough for a live demo not to feel stalled.
 pub const DRAW_DELAY_SLOTS: u64 = 40;
 
+/// Shortest grace period a campaign may set between its draw completing and
+/// its entry accounts becoming closable (see close_entry). Right after
+/// results is when a draw gets the most scrutiny, so entries stay live
+/// lookups for at least this long. Each campaign picks its own value at
+/// creation; this is only the floor the program enforces.
+pub const MIN_CLOSE_GRACE_PERIOD_SECS: i64 = 2 * 24 * 60 * 60;
+
 /// Well-known address of the SlotHashes sysvar.
 pub const SLOT_HASHES_SYSVAR_ID: &str = "SysvarS1otHashes111111111111111111111111111";

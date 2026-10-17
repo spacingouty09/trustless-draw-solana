@@ -45,6 +45,21 @@ pub struct Campaign {
     pub winner_indices: [u32; MAX_WINNERS as usize],
     pub winners_drawn: u8,
     pub bump: u8,
+    // Fields below were added after the M1 devnet deploy. They're appended
+    // rather than inserted so every earlier field keeps its byte offset
+    // (README's recompute snippet, decodeCampaign in scripts/).
+    /// Seconds after `completed_at` before close_entry may close this
+    /// campaign's entry accounts. Fixed at creation, so participants can
+    /// see it before entering and nobody can shorten it afterwards.
+    pub close_grace_period: i64,
+    /// The SlotHashes value resolve_draw actually used. Stored because the
+    /// sysvar only keeps the most recent 512 slots and public RPC can't
+    /// serve it after that, so without this copy the draw can't be
+    /// recomputed a few minutes after it runs. Zeroed until drawn.
+    pub randomness: [u8; 32],
+    /// Unix timestamp resolve_draw completed at — the start of the close
+    /// grace period. 0 until drawn.
+    pub completed_at: i64,
 }
 
 impl Campaign {
@@ -61,7 +76,10 @@ impl Campaign {
         + 8 // randomness_target_slot
         + 4 * MAX_WINNERS as usize // winner_indices
         + 1 // winners_drawn
-        + 1; // bump
+        + 1 // bump
+        + 8 // close_grace_period
+        + 32 // randomness
+        + 8; // completed_at
 }
 
 #[account]

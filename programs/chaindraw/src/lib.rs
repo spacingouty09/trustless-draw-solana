@@ -2,6 +2,7 @@ use anchor_lang::prelude::*;
 
 pub mod constants;
 pub mod error;
+pub mod events;
 pub mod instructions;
 pub mod state;
 
@@ -13,6 +14,7 @@ declare_id!("mVfGuxEb9jWRWpf2n7wzRmEESqdvCWaBx9zQCALuJWz");
 pub mod chaindraw {
     use super::*;
 
+    #[allow(clippy::too_many_arguments)] // one per on-chain instruction argument
     pub fn create_campaign(
         ctx: Context<CreateCampaign>,
         campaign_id: u64,
@@ -21,6 +23,7 @@ pub mod chaindraw {
         start_time: i64,
         ending_trigger: state::EndingTrigger,
         num_winners: u8,
+        close_grace_period: i64,
     ) -> Result<()> {
         instructions::create_campaign::create_campaign_handler(
             ctx,
@@ -30,6 +33,7 @@ pub mod chaindraw {
             start_time,
             ending_trigger,
             num_winners,
+            close_grace_period,
         )
     }
 
@@ -47,5 +51,9 @@ pub mod chaindraw {
 
     pub fn claim_prize(ctx: Context<ClaimPrize>) -> Result<()> {
         instructions::claim_prize::claim_prize_handler(ctx)
+    }
+
+    pub fn close_entry(ctx: Context<CloseEntry>) -> Result<()> {
+        instructions::close_entry::close_entry_handler(ctx)
     }
 }

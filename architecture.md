@@ -109,7 +109,7 @@ The Memo-based "commitment" is a public marker, not escrowed funds, and the draw
 
 ### Accounts
 
-**Campaign PDA** — seeds `["campaign", creator_pubkey, campaign_id]`. Program-controlled, no private key exists for it — a plain generated wallet was considered and rejected: it would need the backend to hold a private key, which recreates exactly the custodial-trust problem the product exists to remove. The PDA address is derivable and public from the moment the campaign is created, so its balance (the actual committed prize) is checkable by anyone before a single entry exists. Stores: creator/authority, prize mint + amount, the vault (the PDA itself for SOL, or a token account owned by the PDA for SPL), an ending-trigger mode — either `end_time` (time-based) or `target_entry_count` (response-based: closes the moment that many valid entries exist) — `entry_count`, `num_winners`, a state enum (`open` / `drawing` / `completed` / `cancelled`), the winner once drawn, the randomness source used, and the bump.
+**Campaign PDA** — seeds `["campaign", creator_pubkey, campaign_id]`. Program-controlled, no private key exists for it — a plain generated wallet was considered and rejected: it would need the backend to hold a private key, which recreates exactly the custodial-trust problem the product exists to remove. The PDA address is derivable and public from the moment the campaign is created, so its balance (the actual committed prize) is checkable by anyone before a single entry exists. Stores: creator/authority, prize mint + amount, the vault (the PDA itself for SOL, or a token account owned by the PDA for SPL), an ending-trigger mode — either `end_time` (time-based) or `target_entry_count` (response-based: closes the moment that many valid entries exist) — `entry_count`, `num_winners`, a state enum (`open` / `drawing` / `completed` / `cancelled`), the winner once drawn, the randomness source used, and the bump. Added after M1 (appended, so earlier byte offsets are unchanged): `close_grace_period`, fixed at creation; `randomness`, the slot hash the draw actually used; and `completed_at`, when the draw resolved.
 
 **Entry PDA** — seeds `["entry", campaign_pubkey, participant_pubkey]`. The deterministic seeding *is* the duplicate-entry guard: a second join from the same wallet tries to create an account that already exists and the instruction's `init` constraint fails outright — enforced by the chain itself, not backend logic (a stronger answer than the current Postgres `UNIQUE(event_id, handle_hash)` constraint). Stores: participant pubkey, campaign, a sequential `entry_index` assigned at join time, timestamp, a **hash** of the off-chain platform-verification result (never the raw social data — privacy and rent cost), and the bump.
 
@@ -121,7 +121,7 @@ Two signers:
 - **Backend verifier wallet** — attests the off-chain platform-action check (Mastodon/Farcaster/etc.) passed. The campaign account stores the authorized `verifier` pubkey; the instruction rejects any signer that doesn't match, otherwise anyone could forge entries.
 - **Participant** — signs to prove consent to enter with that specific wallet, since the prize auto-transfers there later. This does *not* break the gasless design: fee payer and signer are separate roles in a Solana transaction — the backend remains the fee payer (≈0.002 SOL rent for the new entry PDA), the participant only approves. This is a deliberate improvement over an earlier draft of the design that had the participant sign only an off-chain message: that leaves no on-chain record the participant ever agreed, so the entry rests entirely on the backend's word.
 
-State changes: creates the entry PDA (rent funded by the backend; the `init` constraint blocks duplicates with no extra logic needed); increments `campaign.entry_count` by one. **No authority over the prize vault at all** — that separation is intentional, so a bug in the join path can't reach prize funds. Guards: `campaign.state == open`, ending trigger not yet met (clock before `end_time` for time-based campaigns, or `entry_count < target_entry_count` for response-based ones), signer must equal `campaign.verifier`.
+State changes: creates the entry PDA (rent funded by the backend; the `init` constraint blocks duplicates with no extra logic needed); increments `campaign.entry_count` by one. **No authority over the prize vault at all** — that separation is intentional, so a bug in the join path can't reach prize funds. Guards: `campaign.state == open`, ending trigger not yet met (clock before `end_time` for time-based campaigns, or `entry_count < target_entry_count` for response-based ones), signer must equal `campaign.verifier`. It also records an `EntryCreated` event (`emit_cpi!`: wallet, `entry_index`, verification hash, join time) in the join transaction — the entry's permanent record once `close_entry` has closed the account.
 
 For a response-based campaign, the `entry_count < target_entry_count` guard is itself the cutoff — the entry that fills the last slot succeeds, and the next attempt fails the guard outright. No separate "close" transaction is needed, and no organizer discretion is involved in when the campaign actually stops.
 
@@ -130,6 +130,20 @@ For a response-based campaign, the `entry_count < target_entry_count` guard is i
 ### `draw_winner` instruction
 
 Deliberately **not** backend-signed — designed as a permissionless "crank" callable by anyone once the campaign's ending trigger is met (`end_time` passed, or `entry_count == target_entry_count`), unlike `join_campaign`. Randomness source is leaning toward a VRF (Switchboard or ORAO) rather than a recent slot hash: slot hashes are influenceable by validators, which would undermine the one claim the whole product rests on.
+
+As built (M1), the draw is two permissionless instructions: `request_draw` commits to a slot ~40 slots ahead, and `resolve_draw` reads that slot's hash from the `SlotHashes` sysvar once it exists (delayed commit-reveal, not VRF — see README's trust-tier note). `resolve_draw` stores that hash on the campaign (`randomness`, with `completed_at`) and records a `DrawResolved` event, because `SlotHashes` keeps only the last 512 slots and public RPC can't return that hash afterwards — without the stored copy, the draw stops being recomputable a few minutes after it runs.
+
+### `close_entry` instruction
+
+Returns an entry account's rent deposit (~0.0017 SOL) once nobody needs the live account any more. Without it, every entry's deposit stays locked forever and the verifier pays it for every entrant: about 1.7 SOL per 1,000 entries.
+
+- **Permissionless crank**, like the draw and payouts (`scripts/close-entries.mjs`). The refund destination is fixed to `campaign.verifier`, the account that paid the rent in `join_campaign`, whoever submits it.
+- **Never while participants wait:** rejected unless `campaign.state == completed` (`DrawNotCompleted`).
+- **Grace period after results:** rejected until `completed_at + close_grace_period` (`GracePeriodNotOver`). Right after results is when a draw gets the most scrutiny — participants check their entry, audiences audit big giveaways in one bulk query, disputes get investigated — so entries stay live, one-lookup accounts through that window. Each campaign sets its period at creation, so it's visible before anyone enters and can't be shortened later; the program enforces a minimum of `MIN_CLOSE_GRACE_PERIOD_SECS` (2 days), and campaign creation defaults to 30 days (`ENTRY_CLOSE_GRACE_DAYS`). The cost of a longer period is only that deposits come back later.
+- **Never strands a prize:** a winning entry can't be closed until `claim_prize` has paid it (`PrizeNotClaimed`).
+- **No re-entry:** a closed entry's PDA can't be re-created, because `join_campaign` requires an open campaign.
+
+After closing, a participant's entry is checkable from history instead of a live account: their entry address still lists its join (with the `EntryCreated` record), payout and close transactions. `scripts/verify-campaign.mjs` reads both and checks they agree.
 
 ### Lottery-ticket UX states
 
@@ -179,6 +193,8 @@ The Solana wallet stack (`@solana/web3.js`, wallet adapters, `rpc-websockets`) i
 | `SUPABASE_SERVICE_ROLE_KEY` | server | admin client (RLS bypass) — required for auth + writes |
 | `SOLANA_RPC` | server | upstream RPC for the proxy (currently public devnet) |
 | `VITE_PRODUCT_NAME` | build (client + server) | display name; code default `"Fairseed"`. Inlined at build time, so changing it on Vercel only takes effect after a **redeploy** |
+| `ENTRY_CLOSE_GRACE_DAYS` | campaign creation (`scripts/` today, the server once M2 wires the program) | default close grace period for new campaigns, in days; default `30`, minimum `2` (enforced by the program). Stored per campaign at creation, so changing it never affects existing campaigns |
+| `RPC_URL` | `scripts/` only | cluster the ops scripts talk to; default public devnet. Unrelated to `SOLANA_RPC` |
 
 ## Deployment
 

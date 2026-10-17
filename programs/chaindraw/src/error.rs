@@ -40,4 +40,10 @@ pub enum ChaindrawError {
     NotAWinningEntry,
     #[msg("This entry's prize has already been claimed")]
     AlreadyClaimed,
+    #[msg("close_grace_period must be at least MIN_CLOSE_GRACE_PERIOD_SECS")]
+    GracePeriodTooShort,
+    #[msg("The campaign's close grace period has not passed yet")]
+    GracePeriodNotOver,
+    #[msg("This entry won and its prize has not been paid out yet")]
+    PrizeNotClaimed,
 }

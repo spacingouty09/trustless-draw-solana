@@ -4,8 +4,10 @@ use anchor_lang::prelude::*;
 
 use crate::constants::{SEED_CAMPAIGN, SLOT_HASHES_SYSVAR_ID};
 use crate::error::ChaindrawError;
+use crate::events::DrawResolved;
 use crate::state::{Campaign, CampaignState};
 
+#[event_cpi]
 #[derive(Accounts)]
 pub struct ResolveDraw<'info> {
     #[account(
@@ -70,6 +72,20 @@ pub fn resolve_draw_handler(ctx: Context<ResolveDraw>) -> Result<()> {
     }
     campaign.winners_drawn = num_winners as u8;
     campaign.state = CampaignState::Completed;
+    // Keep the hash the draw actually used: SlotHashes drops it after 512
+    // slots, and this copy is what lets anyone recompute the winners later.
+    campaign.randomness = randomness;
+    campaign.completed_at = Clock::get()?.unix_timestamp;
+
+    let event = DrawResolved {
+        campaign: campaign.key(),
+        randomness_target_slot: campaign.randomness_target_slot,
+        randomness,
+        entry_count,
+        winner_indices: picked,
+        completed_at: campaign.completed_at,
+    };
+    emit_cpi!(event);
 
     Ok(())
 }

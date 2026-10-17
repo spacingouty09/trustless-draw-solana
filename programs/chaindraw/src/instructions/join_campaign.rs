@@ -2,8 +2,10 @@ use anchor_lang::prelude::*;
 
 use crate::constants::{SEED_CAMPAIGN, SEED_ENTRY};
 use crate::error::ChaindrawError;
+use crate::events::EntryCreated;
 use crate::state::{Campaign, CampaignState, EndingTrigger, Entry};
 
+#[event_cpi]
 #[derive(Accounts)]
 pub struct JoinCampaign<'info> {
     #[account(
@@ -75,6 +77,19 @@ pub fn join_campaign_handler(ctx: Context<JoinCampaign>, verification_hash: [u8;
         .entry_count
         .checked_add(1)
         .ok_or(ChaindrawError::EntryCountOverflow)?;
+
+    // The participant's permanent receipt: the Entry account can be closed
+    // after the campaign's grace period, this record in the join
+    // transaction can't.
+    let event = EntryCreated {
+        campaign: entry.campaign,
+        entry: entry.key(),
+        participant: entry.participant,
+        entry_index: entry.entry_index,
+        verification_hash: entry.verification_hash,
+        joined_at: entry.joined_at,
+    };
+    emit_cpi!(event);
 
     Ok(())
 }

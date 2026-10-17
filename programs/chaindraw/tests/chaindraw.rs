@@ -5,8 +5,9 @@ use anchor_lang::{
     solana_program::{instruction::Instruction, system_program},
     AccountDeserialize, InstructionData, ToAccountMetas,
 };
+use chaindraw::events::{DrawResolved, EntryCreated};
 use chaindraw::state::EndingTrigger;
-use litesvm::LiteSVM;
+use litesvm::{types::TransactionMetadata, LiteSVM};
 use solana_hash::Hash;
 use solana_keypair::Keypair;
 use solana_message::{Message, VersionedMessage};
@@ -18,6 +19,7 @@ const NOW: i64 = 1_800_000_000; // fixed epoch for deterministic time-based guar
 const START_SLOT: u64 = 100_000;
 const ONE_SOL: u64 = 1_000_000_000;
 const SLOT_HASHES_SYSVAR_ID: &str = "SysvarS1otHashes111111111111111111111111111";
+const GRACE: i64 = 30 * 24 * 60 * 60; // the product default close grace period
 
 fn time_trigger(end_time: i64) -> EndingTrigger {
     EndingTrigger::Time { end_time }
@@ -51,6 +53,10 @@ fn entry_pda(campaign: &Pubkey, participant: &Pubkey) -> Pubkey {
         &chaindraw::id(),
     )
     .0
+}
+
+fn event_authority() -> Pubkey {
+    Pubkey::find_program_address(&[b"__event_authority"], &chaindraw::id()).0
 }
 
 fn slot_hashes_id() -> Pubkey {
@@ -117,6 +123,7 @@ fn create_campaign_ix(
     start_time: i64,
     ending_trigger: EndingTrigger,
     num_winners: u8,
+    close_grace_period: i64,
 ) -> Instruction {
     Instruction::new_with_bytes(
         chaindraw::id(),
@@ -127,6 +134,7 @@ fn create_campaign_ix(
             start_time,
             ending_trigger,
             num_winners,
+            close_grace_period,
         }
         .data(),
         chaindraw::accounts::CreateCampaign {
@@ -154,6 +162,8 @@ fn join_campaign_ix(
             verifier,
             participant,
             system_program: system_program::ID,
+            event_authority: event_authority(),
+            program: chaindraw::id(),
         }
         .to_account_metas(None),
     )
@@ -174,6 +184,8 @@ fn resolve_draw_ix(campaign: Pubkey) -> Instruction {
         chaindraw::accounts::ResolveDraw {
             campaign,
             slot_hashes: slot_hashes_id(),
+            event_authority: event_authority(),
+            program: chaindraw::id(),
         }
         .to_account_metas(None),
     )
@@ -219,6 +231,7 @@ fn setup_campaign_with(ending_trigger: EndingTrigger, num_winners: u8) -> Fixtur
         NOW - 10,
         ending_trigger,
         num_winners,
+        GRACE,
     );
     let res = send(&mut svm, ix, &authority, &[]);
     assert!(res.is_ok(), "setup create_campaign failed: {res:?}");
@@ -256,8 +269,12 @@ fn get_campaign(svm: &LiteSVM, campaign: &Pubkey) -> chaindraw::state::Campaign 
 /// Drives a campaign all the way to a completed draw: joins `n` distinct
 /// participants, requests the draw, warps past the committed slot with a
 /// published hash, and resolves it. Returns the participants (so callers
-/// can find winners) plus the resolved campaign.
-fn play_to_completed_draw(fx: &mut Fixture, n: u32) -> (Vec<Keypair>, chaindraw::state::Campaign) {
+/// can find winners), the resolved campaign, and the resolve_draw tx's
+/// metadata (for its DrawResolved event).
+fn play_to_completed_draw(
+    fx: &mut Fixture,
+    n: u32,
+) -> (Vec<Keypair>, chaindraw::state::Campaign, TransactionMetadata) {
     let mut participants = Vec::new();
     for _ in 0..n {
         let p = Keypair::new();
@@ -278,10 +295,10 @@ fn play_to_completed_draw(fx: &mut Fixture, n: u32) -> (Vec<Keypair>, chaindraw:
     publish_slot_hash(&mut fx.svm, target_slot, 42);
     warp_slot(&mut fx.svm, target_slot + 1);
 
-    let res = send(&mut fx.svm, resolve_draw_ix(fx.campaign), &caller, &[]);
-    assert!(res.is_ok(), "resolve_draw failed: {res:?}");
+    let meta = send(&mut fx.svm, resolve_draw_ix(fx.campaign), &caller, &[])
+        .expect("resolve_draw failed");
 
-    (participants, get_campaign(&fx.svm, &fx.campaign))
+    (participants, get_campaign(&fx.svm, &fx.campaign), meta)
 }
 
 fn svm_airdrop(svm: &mut LiteSVM, to: &Pubkey) {
@@ -294,6 +311,92 @@ fn logs_contain(res: &litesvm::types::TransactionResult, needle: &str) -> bool {
         Err(fail) => &fail.meta.logs,
     };
     logs.iter().any(|l| l.contains(needle))
+}
+
+/// Decodes the first emit_cpi! event of type `T` in a transaction's inner
+/// instructions — the self-CPI's data is the 8-byte EVENT_IX_TAG, then the
+/// event's own discriminator, then its Borsh body. This is the same record
+/// a participant reads back from a join or draw transaction's history.
+fn find_event<T>(meta: &TransactionMetadata) -> Option<T>
+where
+    T: anchor_lang::Discriminator + anchor_lang::AnchorDeserialize,
+{
+    meta.inner_instructions.iter().flatten().find_map(|inner| {
+        let data = &inner.instruction.data;
+        let body = data.strip_prefix(anchor_lang::event::EVENT_IX_TAG_LE)?;
+        let body = body.strip_prefix(T::DISCRIMINATOR)?;
+        T::try_from_slice(body).ok()
+    })
+}
+
+/// Recomputes a draw the way an outside verifier would, from nothing but
+/// the campaign account's stored randomness — mirrors resolve_draw.
+fn recompute_winners(randomness: &[u8; 32], entry_count: u32, num_winners: u8) -> Vec<u32> {
+    let mut picked = Vec::new();
+    let mut i: u32 = 0;
+    while picked.len() < num_winners as usize {
+        let h = solana_sha256_hasher::hashv(&[&randomness[..], &i.to_le_bytes()]);
+        let h_bytes: &[u8] = h.as_ref();
+        let candidate = u32::from_le_bytes(h_bytes[0..4].try_into().unwrap()) % entry_count;
+        if !picked.contains(&candidate) {
+            picked.push(candidate);
+        }
+        i += 1;
+    }
+    picked
+}
+
+fn close_entry_ix(campaign: Pubkey, entry: Pubkey, verifier: Pubkey, caller: Pubkey) -> Instruction {
+    Instruction::new_with_bytes(
+        chaindraw::id(),
+        &chaindraw::instruction::CloseEntry {}.data(),
+        chaindraw::accounts::CloseEntry {
+            campaign,
+            entry,
+            verifier,
+            caller,
+        }
+        .to_account_metas(None),
+    )
+}
+
+/// Closes `participant`'s entry from a fresh, unrelated caller — close_entry
+/// is a permissionless crank, and a new fee payer per call also keeps
+/// repeated attempts from colliding as duplicate transactions.
+fn close(fx: &mut Fixture, participant: &Pubkey) -> litesvm::types::TransactionResult {
+    let caller = Keypair::new();
+    fx.svm.airdrop(&caller.pubkey(), ONE_SOL).unwrap();
+    let entry = entry_pda(&fx.campaign, participant);
+    let ix = close_entry_ix(fx.campaign, entry, fx.verifier.pubkey(), caller.pubkey());
+    send(&mut fx.svm, ix, &caller, &[])
+}
+
+fn claim(fx: &mut Fixture, participant: &Pubkey) -> litesvm::types::TransactionResult {
+    let caller = Keypair::new();
+    fx.svm.airdrop(&caller.pubkey(), ONE_SOL).unwrap();
+    let entry = entry_pda(&fx.campaign, participant);
+    let ix = claim_prize_ix(fx.campaign, entry, *participant, caller.pubkey());
+    send(&mut fx.svm, ix, &caller, &[])
+}
+
+fn account_exists(svm: &LiteSVM, address: &Pubkey) -> bool {
+    svm.get_account(address).is_some_and(|a| a.lamports > 0)
+}
+
+/// Splits a completed draw's participants into (winners, losers).
+fn split_by_outcome<'a>(
+    participants: &'a [Keypair],
+    campaign: &chaindraw::state::Campaign,
+) -> (Vec<&'a Keypair>, Vec<&'a Keypair>) {
+    let winners = &campaign.winner_indices[0..campaign.winners_drawn as usize];
+    let (won, lost): (Vec<_>, Vec<_>) = participants
+        .iter()
+        .enumerate()
+        .partition(|(i, _)| winners.contains(&(*i as u32)));
+    (
+        won.into_iter().map(|(_, p)| p).collect(),
+        lost.into_iter().map(|(_, p)| p).collect(),
+    )
 }
 
 // ---------------------------------------------------------------------
@@ -313,6 +416,9 @@ fn create_campaign_succeeds_and_funds_vault() {
     assert_eq!(campaign.num_winners, 3);
     assert_eq!(campaign.prize_amount, ONE_SOL);
     assert_eq!(campaign.ending_trigger, time_trigger(NOW + 3600));
+    assert_eq!(campaign.close_grace_period, GRACE);
+    assert_eq!(campaign.randomness, [0u8; 32]);
+    assert_eq!(campaign.completed_at, 0);
 
     // vault == the campaign PDA itself: rent-exempt minimum + the prize.
     let rent_exempt_min = fx.svm.minimum_balance_for_rent_exemption(account.data.len());
@@ -343,7 +449,7 @@ fn join_campaign_succeeds_and_increments_entry_count() {
 #[test]
 fn full_campaign_lifecycle_draws_and_pays_out_a_winner() {
     let mut fx = setup_campaign_with(time_trigger(NOW + 10), 2);
-    let (participants, campaign) = play_to_completed_draw(&mut fx, 5);
+    let (participants, campaign, _) = play_to_completed_draw(&mut fx, 5);
 
     assert_eq!(campaign.winners_drawn, 2);
     let winners: Vec<u32> = campaign.winner_indices[0..2].to_vec();
@@ -411,6 +517,7 @@ fn create_campaign_rejects_invalid_time_range() {
         NOW,
         time_trigger(NOW),
         1,
+        GRACE,
     );
     let res = send(&mut svm, ix, &authority, &[]);
     assert!(res.is_err());
@@ -434,6 +541,7 @@ fn create_campaign_rejects_zero_target_entry_count() {
         NOW,
         count_trigger(0),
         1,
+        GRACE,
     );
     let res = send(&mut svm, ix, &authority, &[]);
     assert!(res.is_err());
@@ -457,6 +565,7 @@ fn create_campaign_rejects_zero_winners() {
         NOW,
         time_trigger(NOW + 3600),
         0,
+        GRACE,
     );
     let res = send(&mut svm, ix, &authority, &[]);
     assert!(res.is_err());
@@ -480,6 +589,7 @@ fn create_campaign_rejects_too_many_winners() {
         NOW,
         time_trigger(NOW + 3600),
         51,
+        GRACE,
     );
     let res = send(&mut svm, ix, &authority, &[]);
     assert!(res.is_err());
@@ -689,7 +799,7 @@ fn claim_prize_rejects_before_draw_completed() {
 #[test]
 fn claim_prize_rejects_a_non_winning_entry() {
     let mut fx = setup_campaign_with(time_trigger(NOW + 10), 1);
-    let (participants, campaign) = play_to_completed_draw(&mut fx, 5);
+    let (participants, campaign, _) = play_to_completed_draw(&mut fx, 5);
 
     let winner_idx = campaign.winner_indices[0];
     let loser = participants
@@ -710,4 +820,203 @@ fn claim_prize_rejects_a_non_winning_entry() {
     );
     assert!(res.is_err());
     assert!(logs_contain(&res, "NotAWinningEntry"));
+}
+
+#[test]
+fn create_campaign_rejects_grace_period_below_minimum() {
+    let mut svm = new_svm();
+    let authority = Keypair::new();
+    svm.airdrop(&authority.pubkey(), 10 * ONE_SOL).unwrap();
+    let campaign_id = 1u64;
+    let campaign = campaign_pda(&authority.pubkey(), campaign_id);
+
+    let ix = create_campaign_ix(
+        &authority,
+        campaign,
+        campaign_id,
+        Keypair::new().pubkey(),
+        0,
+        NOW,
+        time_trigger(NOW + 3600),
+        1,
+        chaindraw::constants::MIN_CLOSE_GRACE_PERIOD_SECS - 1,
+    );
+    let res = send(&mut svm, ix, &authority, &[]);
+    assert!(res.is_err());
+    assert!(logs_contain(&res, "GracePeriodTooShort"));
+}
+
+// ---------------------------------------------------------------------
+// Audit trail — what a participant can still check after entries close.
+// ---------------------------------------------------------------------
+
+#[test]
+fn join_campaign_records_an_entry_created_event() {
+    let mut fx = setup_campaign(time_trigger(NOW + 3600));
+    let participant = Keypair::new();
+    svm_airdrop(&mut fx.svm, &participant.pubkey());
+
+    let meta = join(&mut fx, &participant).expect("join_campaign failed");
+    let event: EntryCreated = find_event(&meta).expect("no EntryCreated event in the join tx");
+
+    assert_eq!(event.campaign, fx.campaign);
+    assert_eq!(event.entry, entry_pda(&fx.campaign, &participant.pubkey()));
+    assert_eq!(event.participant, participant.pubkey());
+    assert_eq!(event.entry_index, 0);
+    assert_eq!(event.verification_hash, [7u8; 32]);
+    assert_eq!(event.joined_at, NOW);
+}
+
+#[test]
+fn resolve_draw_stores_the_randomness_it_used() {
+    let mut fx = setup_campaign_with(time_trigger(NOW + 10), 2);
+    let (_, campaign, _) = play_to_completed_draw(&mut fx, 5);
+
+    // The hash play_to_completed_draw published for the committed slot.
+    assert_eq!(campaign.randomness, [42u8; 32]);
+    assert_eq!(campaign.completed_at, NOW + 20);
+
+    // Anyone can recompute the winners from the campaign account alone,
+    // long after the slot has left the SlotHashes sysvar.
+    let recomputed = recompute_winners(&campaign.randomness, campaign.entry_count, campaign.num_winners);
+    assert_eq!(recomputed, campaign.winner_indices[0..2].to_vec());
+}
+
+#[test]
+fn resolve_draw_records_a_draw_resolved_event() {
+    let mut fx = setup_campaign_with(time_trigger(NOW + 10), 2);
+    let (_, campaign, meta) = play_to_completed_draw(&mut fx, 5);
+    let event: DrawResolved = find_event(&meta).expect("no DrawResolved event in the draw tx");
+
+    assert_eq!(event.campaign, fx.campaign);
+    assert_eq!(event.randomness_target_slot, campaign.randomness_target_slot);
+    assert_eq!(event.randomness, campaign.randomness);
+    assert_eq!(event.entry_count, 5);
+    assert_eq!(event.winner_indices, campaign.winner_indices[0..2].to_vec());
+    assert_eq!(event.completed_at, campaign.completed_at);
+}
+
+// ---------------------------------------------------------------------
+// close_entry — entries stay live until results are out plus the grace
+// period, and closing can never cost a winner their prize.
+// ---------------------------------------------------------------------
+
+#[test]
+fn close_entry_rejects_while_participants_wait_for_results() {
+    let mut fx = setup_campaign_with(time_trigger(NOW + 10), 1);
+    let participant = Keypair::new();
+    svm_airdrop(&mut fx.svm, &participant.pubkey());
+    assert!(join(&mut fx, &participant).is_ok());
+    let entry = entry_pda(&fx.campaign, &participant.pubkey());
+
+    // Open: still taking entries. Even with the clock a year on, nothing closes.
+    warp_time(&mut fx.svm, NOW + 365 * 24 * 60 * 60);
+    let res = close(&mut fx, &participant.pubkey());
+    assert!(res.is_err());
+    assert!(logs_contain(&res, "DrawNotCompleted"));
+
+    // Drawing: the draw is requested but the result isn't in yet.
+    let caller = Keypair::new();
+    fx.svm.airdrop(&caller.pubkey(), ONE_SOL).unwrap();
+    assert!(send(&mut fx.svm, request_draw_ix(fx.campaign, caller.pubkey()), &caller, &[]).is_ok());
+    let res = close(&mut fx, &participant.pubkey());
+    assert!(res.is_err());
+    assert!(logs_contain(&res, "DrawNotCompleted"));
+
+    // The entry is still a live, readable account the whole time.
+    assert!(account_exists(&fx.svm, &entry));
+}
+
+#[test]
+fn close_entry_rejects_during_the_grace_period() {
+    let mut fx = setup_campaign_with(time_trigger(NOW + 10), 1);
+    let (participants, campaign, _) = play_to_completed_draw(&mut fx, 3);
+    let (_, losers) = split_by_outcome(&participants, &campaign);
+    let loser = losers[0].pubkey();
+
+    warp_time(&mut fx.svm, campaign.completed_at + GRACE - 1);
+    let res = close(&mut fx, &loser);
+    assert!(res.is_err());
+    assert!(logs_contain(&res, "GracePeriodNotOver"));
+    assert!(account_exists(&fx.svm, &entry_pda(&fx.campaign, &loser)));
+}
+
+#[test]
+fn close_entry_closes_a_losing_entry_after_grace_and_refunds_the_verifier() {
+    let mut fx = setup_campaign_with(time_trigger(NOW + 10), 1);
+    let (participants, campaign, _) = play_to_completed_draw(&mut fx, 3);
+    let (_, losers) = split_by_outcome(&participants, &campaign);
+    let loser = losers[0];
+    let entry = entry_pda(&fx.campaign, &loser.pubkey());
+
+    let rent = fx.svm.get_balance(&entry).unwrap();
+    let verifier_before = fx.svm.get_balance(&fx.verifier.pubkey()).unwrap();
+
+    warp_time(&mut fx.svm, campaign.completed_at + GRACE);
+    let res = close(&mut fx, &loser.pubkey());
+    assert!(res.is_ok(), "close_entry failed: {res:?}");
+
+    // Account gone, the full deposit back with whoever paid it.
+    assert!(!account_exists(&fx.svm, &entry));
+    let verifier_after = fx.svm.get_balance(&fx.verifier.pubkey()).unwrap();
+    assert_eq!(verifier_after - verifier_before, rent);
+
+    // The campaign account — and with it the draw — is untouched.
+    let after = get_campaign(&fx.svm, &fx.campaign);
+    assert_eq!(after.randomness, campaign.randomness);
+    assert_eq!(after.winner_indices, campaign.winner_indices);
+
+    // And a closed entry can't be re-created by joining again. Fresh
+    // blockhash so this isn't just rejected as a replay of the first join.
+    fx.svm.expire_blockhash();
+    let rejoin = join(&mut fx, loser);
+    assert!(rejoin.is_err());
+    assert!(logs_contain(&rejoin, "CampaignNotOpen"));
+}
+
+#[test]
+fn close_entry_rejects_an_unpaid_winner_even_after_grace() {
+    let mut fx = setup_campaign_with(time_trigger(NOW + 10), 1);
+    let (participants, campaign, _) = play_to_completed_draw(&mut fx, 3);
+    let (winners, _) = split_by_outcome(&participants, &campaign);
+    let winner = winners[0].pubkey();
+
+    warp_time(&mut fx.svm, campaign.completed_at + GRACE);
+    let res = close(&mut fx, &winner);
+    assert!(res.is_err());
+    assert!(logs_contain(&res, "PrizeNotClaimed"));
+
+    // The prize is still payable.
+    assert!(claim(&mut fx, &winner).is_ok());
+}
+
+#[test]
+fn close_entry_closes_a_paid_winner_after_grace() {
+    let mut fx = setup_campaign_with(time_trigger(NOW + 10), 1);
+    let (participants, campaign, _) = play_to_completed_draw(&mut fx, 3);
+    let (winners, _) = split_by_outcome(&participants, &campaign);
+    let winner = winners[0].pubkey();
+    assert!(claim(&mut fx, &winner).is_ok());
+
+    warp_time(&mut fx.svm, campaign.completed_at + GRACE);
+    let res = close(&mut fx, &winner);
+    assert!(res.is_ok(), "close_entry failed: {res:?}");
+    assert!(!account_exists(&fx.svm, &entry_pda(&fx.campaign, &winner)));
+}
+
+#[test]
+fn close_entry_refund_cannot_be_redirected() {
+    let mut fx = setup_campaign_with(time_trigger(NOW + 10), 1);
+    let (participants, campaign, _) = play_to_completed_draw(&mut fx, 3);
+    let (_, losers) = split_by_outcome(&participants, &campaign);
+    let entry = entry_pda(&fx.campaign, &losers[0].pubkey());
+
+    warp_time(&mut fx.svm, campaign.completed_at + GRACE);
+    let thief = Keypair::new();
+    fx.svm.airdrop(&thief.pubkey(), ONE_SOL).unwrap();
+    let ix = close_entry_ix(fx.campaign, entry, thief.pubkey(), thief.pubkey());
+    let res = send(&mut fx.svm, ix, &thief, &[]);
+    assert!(res.is_err());
+    assert!(logs_contain(&res, "ConstraintAddress"));
+    assert!(account_exists(&fx.svm, &entry));
 }
