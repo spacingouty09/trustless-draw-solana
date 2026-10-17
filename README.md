@@ -97,10 +97,12 @@ private key needed, only the addresses and signatures listed here.
 | Cluster | devnet |
 | Explorer | [program](https://explorer.solana.com/address/mVfGuxEb9jWRWpf2n7wzRmEESqdvCWaBx9zQCALuJWz?cluster=devnet) |
 | Source | [`programs/chaindraw/src`](programs/chaindraw/src) |
+| Last upgrade | 2026-10-17, slot `511981536` — [`63Ymdn514bS8BbpWGWYwPBTeCsY8MPMQw6Wt9VogebVWZD4uqHjGgnMe4gahm3dVqBRZpuUbT2W9xRi9sifY3gUs`](https://explorer.solana.com/tx/63Ymdn514bS8BbpWGWYwPBTeCsY8MPMQw6Wt9VogebVWZD4uqHjGgnMe4gahm3dVqBRZpuUbT2W9xRi9sifY3gUs?cluster=devnet) |
+| Deployed binary | 249,424 bytes, SHA-256 `2806b106a7d96079ab7867c79103267e35dc41f0916b2b4f912f6591c6a4b70c` (`anchor build` with solana-cargo-build-sbf 3.1.10, platform-tools v1.52) |
 
-The devnet deployment is still the M1 build. Stored draw randomness, entry records and
-`close_entry` (see [Checking your entry](#checking-your-entry-before-and-after-results)) are in the
-source and its test suite but not deployed yet, so the demo campaign below doesn't have them.
+This upgrade added stored draw randomness, entry records and `close_entry` (see
+[Checking your entry](#checking-your-entry-before-and-after-results)). The program's IDL on devnet
+was upgraded with it.
 
 ### The demo campaign
 
@@ -111,29 +113,41 @@ same logic.
 
 | | |
 |---|---|
-| Campaign PDA | `3LbqRK5MgwSgQFjaHkQWHoi2N7HahSi1rLr6ZKTMmgFh` |
-| Explorer | [campaign account](https://explorer.solana.com/address/3LbqRK5MgwSgQFjaHkQWHoi2N7HahSi1rLr6ZKTMmgFh?cluster=devnet) |
+| Campaign PDA | `6nn8vv5cZ2FeqBqM6TCz6qK4NFmzGYgnTboaSZGQppVA` |
+| Explorer | [campaign account](https://explorer.solana.com/address/6nn8vv5cZ2FeqBqM6TCz6qK4NFmzGYgnTboaSZGQppVA?cluster=devnet) |
 | Prize | 0.02 SOL, 2 winners, 3 entries (response-based ending trigger — closes on the 3rd join) |
+| Close grace period | 30 days — entries closable from 2026-11-16 06:29:10 UTC |
 | Authority (creator) | `FUf1fwMNDgY2ocXfpxysb5xg9MujVWy6cT5Lk999tKru` |
-| Verifier | `4BbQ7s4XFQMkBYMJveLwSPskWWgz8EemyzCs1SnY4Z8a` |
-| Cranker (permissionless caller for the draw + payouts) | `4n76BCZfnmHNUtrr6mvHpWYQrKeKLYBbYuAmbA5jrouX` |
-| Participant 0 | `9i3FRgwzEJcgEvi8yuDDsn7zt2NXJmDc6n7xY2qFwWMh` — **won** |
-| Participant 1 | `4bx5HnEFRNyEYazNcVXoH1fQNWVXj28GoMuGKhF1WQhi` — **won** |
-| Participant 2 | `AeNHseyq12MZWk5SuWev86uWSvwwWGvp6xPVHrRtAEbo` |
+| Verifier | `5UDHpjEmHDaw6n81uGNTXXq5K3xWHAcgVG5g6jStdLXx` |
+| Cranker (permissionless caller for the draw + payouts) | `9XXbQaxayo9iAFvAG7qLCmc9DxmzpeQ1UNfgpFpqX39X` |
+| Participant 0 | `HwNGv67R2VLfC1911iV3C2sBN3NiJK7Cn5L7JXSVc61J` — **won** |
+| Participant 1 | `4uXehDEx9ma1S9nd3KHr7xFoQcvSYE3qPWcMy7atKiqE` |
+| Participant 2 | `BxqUnc5hRRsu4bv5hYYiS3qgRMt4bckXYDMD1rXdJJnc` — **won** |
 
 **Every transaction, in order:**
 
-1. `create_campaign` — [`5bvr8sLNjv6V8CNTqymqLTDDjeW8QWsV5vHZdAtTMUDRd19sDE5YQ52w3fWJ6C5DwoWWASz68ZykB6Gefe83zQEr`](https://explorer.solana.com/tx/5bvr8sLNjv6V8CNTqymqLTDDjeW8QWsV5vHZdAtTMUDRd19sDE5YQ52w3fWJ6C5DwoWWASz68ZykB6Gefe83zQEr?cluster=devnet)
-2. `join_campaign` (participant 0) — [`4KpgozukA16idSe2F7bro9QzysDvAypcBrNvc9G9rFHFnaE9voEWs9Zyhg195MgQ5sZwfSq8pEf5RWA3uwzCGadK`](https://explorer.solana.com/tx/4KpgozukA16idSe2F7bro9QzysDvAypcBrNvc9G9rFHFnaE9voEWs9Zyhg195MgQ5sZwfSq8pEf5RWA3uwzCGadK?cluster=devnet)
-3. `join_campaign` (participant 1) — [`2sAR5i8T6JKZXMUj2cT5b3hGLTeKnc2ePr7EhJcNE2Nmwti41C9zCYf3TJpcXH7ZY4fvZstNzffoBojGbzDCDKKN`](https://explorer.solana.com/tx/2sAR5i8T6JKZXMUj2cT5b3hGLTeKnc2ePr7EhJcNE2Nmwti41C9zCYf3TJpcXH7ZY4fvZstNzffoBojGbzDCDKKN?cluster=devnet)
-4. `join_campaign` (participant 2, fills the campaign — no more entries possible after this) — [`3GQT94FomL3DE9WEh4XKiBbQyUW4d4xYTxd4mBsvLskXqWvfo9XeMrdMKcFkrm3eHK5pS9mbAGwCXueD7B9hvjX7`](https://explorer.solana.com/tx/3GQT94FomL3DE9WEh4XKiBbQyUW4d4xYTxd4mBsvLskXqWvfo9XeMrdMKcFkrm3eHK5pS9mbAGwCXueD7B9hvjX7?cluster=devnet)
-5. `request_draw` (commits to future slot `486625189`) — [`4r2cWU42Hu23QxySFopa3o1iHPjdEEh6G7NBN6iYn5SVQriU7bVdchMofS3PWRJUYhWEdSGikHWka2nbGimnkEe6`](https://explorer.solana.com/tx/4r2cWU42Hu23QxySFopa3o1iHPjdEEh6G7NBN6iYn5SVQriU7bVdchMofS3PWRJUYhWEdSGikHWka2nbGimnkEe6?cluster=devnet)
-6. `resolve_draw` (reads slot `486625189`'s hash, computes winners) — [`5J6XvwBm5YTRfQH4Qg2NQaCQWGTYzAMpbyA4aYLCGmKFFrzzoYbV3VLPC5RkJMWqKFyiL7toXpgh3ov8zsAp7Qdi`](https://explorer.solana.com/tx/5J6XvwBm5YTRfQH4Qg2NQaCQWGTYzAMpbyA4aYLCGmKFFrzzoYbV3VLPC5RkJMWqKFyiL7toXpgh3ov8zsAp7Qdi?cluster=devnet)
-7. `claim_prize` (participant 0, +0.01 SOL) — [`5sQL62ygu2yFxcqAbfxJPAhQzSePvgRqDWeF34JRm55ovJ1iUMhCqbZDVzuoroYtJdmHPtnrq8Q2pGuauTBuUUTe`](https://explorer.solana.com/tx/5sQL62ygu2yFxcqAbfxJPAhQzSePvgRqDWeF34JRm55ovJ1iUMhCqbZDVzuoroYtJdmHPtnrq8Q2pGuauTBuUUTe?cluster=devnet)
-8. `claim_prize` (participant 1, +0.01 SOL) — [`ADYZwsa86TxjqU1ptpRjwPynfaorc9aouQuCaY4P9FJHtRD1dqBGF8E5qS7i4CXuBT6omPQEMrkE3YVhX1QZ9Xt`](https://explorer.solana.com/tx/ADYZwsa86TxjqU1ptpRjwPynfaorc9aouQuCaY4P9FJHtRD1dqBGF8E5qS7i4CXuBT6omPQEMrkE3YVhX1QZ9Xt?cluster=devnet)
+1. `create_campaign` — [`26oJu5MBUMdEdoXdouH1ksJp2uLp7scEXMPwkuUomS9mUwyUpz6BPFiHrHG8MV4Q5EwrG49eWxmA59EcizvX7LHK`](https://explorer.solana.com/tx/26oJu5MBUMdEdoXdouH1ksJp2uLp7scEXMPwkuUomS9mUwyUpz6BPFiHrHG8MV4Q5EwrG49eWxmA59EcizvX7LHK?cluster=devnet)
+2. `join_campaign` (participant 0) — [`4XoWgZL8DEDnVEa3RBzuHto8d2D1exZdzk6iNeArbNi6Sq51g3EfYxq3v6wU4imNx4ZKHzuDzHarZUb2NftKmADm`](https://explorer.solana.com/tx/4XoWgZL8DEDnVEa3RBzuHto8d2D1exZdzk6iNeArbNi6Sq51g3EfYxq3v6wU4imNx4ZKHzuDzHarZUb2NftKmADm?cluster=devnet)
+3. `join_campaign` (participant 1) — [`58dJfBqHMuAZRLxXX24VcDiEQB8UFGWUJSq1Gnh2hdNesScFUvH2XySnWAuWR2J5RmL9A36JhzWYnyJAHdsdfewh`](https://explorer.solana.com/tx/58dJfBqHMuAZRLxXX24VcDiEQB8UFGWUJSq1Gnh2hdNesScFUvH2XySnWAuWR2J5RmL9A36JhzWYnyJAHdsdfewh?cluster=devnet)
+4. `join_campaign` (participant 2, fills the campaign — no more entries possible after this) — [`px4n5LnT3MntS2bgpnbaXAsewkwEc2NVfQaXVvAnS44Hvek69XsaTK6XnRGTYceAYXmwSQuijPifJDCbLFZySdQ`](https://explorer.solana.com/tx/px4n5LnT3MntS2bgpnbaXAsewkwEc2NVfQaXVvAnS44Hvek69XsaTK6XnRGTYceAYXmwSQuijPifJDCbLFZySdQ?cluster=devnet)
+5. `request_draw` (commits to future slot `511982964`) — [`4fFfkHhvhZgbQe9Asa3rWvijmXk6UdFxXdrdDUkr3rhAxnYfPiuFh5a6dwN6GZksvGH8gPby9HsCbo3RWnRdASYG`](https://explorer.solana.com/tx/4fFfkHhvhZgbQe9Asa3rWvijmXk6UdFxXdrdDUkr3rhAxnYfPiuFh5a6dwN6GZksvGH8gPby9HsCbo3RWnRdASYG?cluster=devnet)
+6. `resolve_draw` (reads slot `511982964`'s hash, stores it, computes winners) — [`3V3cpX6fL9BdG8jtesyr4EUUfVYRTu78XdpHtr11YhL1He8WJPpLCXZKFPgR4egqg9UmQz3HYaV95TUrZSmcUXS5`](https://explorer.solana.com/tx/3V3cpX6fL9BdG8jtesyr4EUUfVYRTu78XdpHtr11YhL1He8WJPpLCXZKFPgR4egqg9UmQz3HYaV95TUrZSmcUXS5?cluster=devnet)
+7. `claim_prize` (participant 0, +0.01 SOL) — [`5nuh7qnTrvAJvMNvh4mBhtWzZkdAFH6jQyHQFDJDkXqL4tUqimZNm2kb7Wkq1mNNm8AzrQ8mAyB7Y5iUdZkHdPLg`](https://explorer.solana.com/tx/5nuh7qnTrvAJvMNvh4mBhtWzZkdAFH6jQyHQFDJDkXqL4tUqimZNm2kb7Wkq1mNNm8AzrQ8mAyB7Y5iUdZkHdPLg?cluster=devnet)
+8. `claim_prize` (participant 2, +0.01 SOL) — [`zDgywhzxQ3CCoGRYWptF8noCzBSNKJ6omnnfzAH7SPpXxqcWd7zBjYCJNerzb5Q6GvNVGC5T3FMMfdWxRxNmSZm`](https://explorer.solana.com/tx/zDgywhzxQ3CCoGRYWptF8noCzBSNKJ6omnnfzAH7SPpXxqcWd7zBjYCJNerzb5Q6GvNVGC5T3FMMfdWxRxNmSZm?cluster=devnet)
 
-Participant 2 did not win and was never paid — nobody claimed on their behalf, and the program has
+Participant 1 did not win and was never paid — nobody claimed on their behalf, and the program has
 no path for anyone but a winning entry's own participant address to receive funds.
+
+Check any participant yourself, from chain data alone:
+
+```bash
+node scripts/verify-campaign.mjs 6nn8vv5cZ2FeqBqM6TCz6qK4NFmzGYgnTboaSZGQppVA 4uXehDEx9ma1S9nd3KHr7xFoQcvSYE3qPWcMy7atKiqE
+```
+
+The first demo campaign, run on the M1 build before this upgrade, is
+[`3LbqRK5MgwSgQFjaHkQWHoi2N7HahSi1rLr6ZKTMmgFh`](https://explorer.solana.com/address/3LbqRK5MgwSgQFjaHkQWHoi2N7HahSi1rLr6ZKTMmgFh?cluster=devnet).
+It predates stored randomness and entry records, which is why its draw can't be recomputed from
+chain data alone (see below).
 
 ### How winners actually get paid
 
@@ -198,49 +212,57 @@ on-chain data:
    (`SysvarS1otHashes111111111111111111111111111`), not something any program controls.
 
 Point 2 has a catch the M1 program didn't handle. `SlotHashes` only holds the most recent 512
-slots (a few minutes), and the hash it holds isn't the one public RPC returns for that slot later:
-`getBlock(486625189)` gives `3e68acc2…5fb3`, not the `3865ac96…7df1` this draw used. So for the
-demo campaign above, the hash below is the value captured when the draw ran, and you're trusting
-this README for it. The program now stores that hash on the campaign account (`randomness`) and
-records it again in a `DrawResolved` event, so for campaigns created by the current build the whole
-check runs from chain data alone:
+slots (a few minutes), and the hash it holds isn't the one public RPC returns for that slot later.
+For the first demo campaign, `getBlock(486625189)` gives `3e68acc2…5fb3`, not the `3865ac96…7df1`
+its draw used, so that draw can only be checked against a hash someone captured at the time. The
+program now stores the hash it used on the campaign account (`randomness`) and records it again in
+a `DrawResolved` event, so the whole check runs from chain data alone:
 
 ```bash
 node scripts/verify-campaign.mjs <campaign-address>
 ```
 
-For the demo campaign, by hand:
+For the demo campaign above, by hand:
 
 ```
-target_slot = 486625189
-slot_hash   = 3865ac9678d76921ac16b36f9b38450c31ae01057072023d44c4e3e212e47df1
+target_slot = 511982964
+randomness  = df73497497eeb7a0ee10e9273693f7130ee81f531b5fee66d82357e877e0d95e   (Campaign.randomness)
 
-for i in 0, 1 (num_winners = 2):
-  candidate = sha256(slot_hash || i as u32 LE)[0..4] as u32 LE, mod 3 (entry_count)
+for i in 0, 1, 2, ... until num_winners (2) distinct picks:
+  candidate = sha256(randomness || i as u32 LE)[0..4] as u32 LE, mod 3 (entry_count)
   skip if already picked
 
-=> winner_indices = [0, 1]
+=> winner_indices = [0, 2]
 ```
 
-This matches `resolve_draw`'s actual on-chain result exactly (transaction #6 above) — you can read
-`Campaign.winner_indices` yourself from the campaign account and see `[0, 1, ...]`, or just re-run
-the recompute:
+This matches `resolve_draw`'s on-chain result (transaction #6 above). To read the inputs straight
+from the campaign account and recompute:
 
 ```bash
 node -e '
 import("@solana/web3.js").then(async ({Connection, PublicKey}) => {
+  const { createHash } = await import("node:crypto");
   const conn = new Connection("https://api.devnet.solana.com", "confirmed");
-  const campaign = new PublicKey("3LbqRK5MgwSgQFjaHkQWHoi2N7HahSi1rLr6ZKTMmgFh");
+  const campaign = new PublicKey("6nn8vv5cZ2FeqBqM6TCz6qK4NFmzGYgnTboaSZGQppVA");
   const data = (await conn.getAccountInfo(campaign)).data;
+  const entryCount = data.readUInt32LE(101), numWinners = data[105];
+  const randomness = data.subarray(325, 357);
   console.log("randomness_target_slot:", data.readBigUInt64LE(107).toString());
-  console.log("winner_indices (first 2):", data.readUInt32LE(115+0), data.readUInt32LE(115+4));
+  console.log("randomness:", randomness.toString("hex"));
+  console.log("winner_indices on-chain:", [0, 1].map((i) => data.readUInt32LE(115 + 4 * i)));
+  const picked = [];
+  for (let i = 0; picked.length < numWinners; i++) {
+    const n = Buffer.alloc(4); n.writeUInt32LE(i);
+    const c = createHash("sha256").update(randomness).update(n).digest().readUInt32LE(0) % entryCount;
+    if (!picked.includes(c)) picked.push(c);
+  }
+  console.log("recomputed:", picked);
 });
 '
 ```
 
-(Byte offsets assume this campaign's response-based `EndingTrigger` — see
-`decodeCampaign()` in `scripts/lib/chaindraw.mjs` for the general, correctly-cursor-based parser.
-The fields added since M1 are appended at the end, so these offsets hold for new campaigns too.)
+(Byte offsets assume a response-based `EndingTrigger` — see `decodeCampaign()` in
+`scripts/lib/chaindraw.mjs` for the general, correctly-cursor-based parser.)
 
 ### Honest trust-tier note
 
