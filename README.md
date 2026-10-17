@@ -97,12 +97,13 @@ private key needed, only the addresses and signatures listed here.
 | Cluster | devnet |
 | Explorer | [program](https://explorer.solana.com/address/mVfGuxEb9jWRWpf2n7wzRmEESqdvCWaBx9zQCALuJWz?cluster=devnet) |
 | Source | [`programs/chaindraw/src`](programs/chaindraw/src) |
-| Last upgrade | 2026-10-17, slot `511981536` — [`63Ymdn514bS8BbpWGWYwPBTeCsY8MPMQw6Wt9VogebVWZD4uqHjGgnMe4gahm3dVqBRZpuUbT2W9xRi9sifY3gUs`](https://explorer.solana.com/tx/63Ymdn514bS8BbpWGWYwPBTeCsY8MPMQw6Wt9VogebVWZD4uqHjGgnMe4gahm3dVqBRZpuUbT2W9xRi9sifY3gUs?cluster=devnet) |
-| Deployed binary | 249,424 bytes, SHA-256 `2806b106a7d96079ab7867c79103267e35dc41f0916b2b4f912f6591c6a4b70c` (`anchor build` with solana-cargo-build-sbf 3.1.10, platform-tools v1.52) |
+| Last upgrade | 2026-10-17, slot `511994754` — [`kNVQBHdQRmSByhEVRRxzLw7sePgRZMdWsUx7Fb5teoNRd8KT6eFCqpTkQ2XEeCoTXguRbtstCkL8vVMCYHcFbjV`](https://explorer.solana.com/tx/kNVQBHdQRmSByhEVRRxzLw7sePgRZMdWsUx7Fb5teoNRd8KT6eFCqpTkQ2XEeCoTXguRbtstCkL8vVMCYHcFbjV?cluster=devnet) |
+| Deployed binary | 249,424 bytes, SHA-256 `92795dfc3a2c0c61a2069e21578e6bf8aa47e16a94909d2f7309e3977bbf08ba` (`anchor build -- --features short-grace` with solana-cargo-build-sbf 3.1.10, platform-tools v1.52) |
 
-This upgrade added stored draw randomness, entry records and `close_entry` (see
-[Checking your entry](#checking-your-entry-before-and-after-results)). The program's IDL on devnet
-was upgraded with it.
+Devnet runs a **testing build**: the same code as a normal build except that the minimum close
+grace period is 60 seconds instead of 2 days, so the whole entry lifecycle can be tried in minutes
+(see [Checking your entry](#checking-your-entry-before-and-after-results)). A normal build of this
+commit is SHA-256 `2806b106…a4b70c`. The program's IDL on devnet is current.
 
 ### The demo campaign
 
@@ -149,6 +150,30 @@ The first demo campaign, run on the M1 build before this upgrade, is
 It predates stored randomness and entry records, which is why its draw can't be recomputed from
 chain data alone (see below).
 
+### Closing entries: the 1-minute test campaign
+
+A second campaign, run with `ENTRY_CLOSE_GRACE_PERIOD=1m node scripts/devnet-demo.mjs`, shows an
+entry's whole life on devnet, including `close_entry`:
+
+| | |
+|---|---|
+| Campaign PDA | [`88gSFV252GXbvTjRCEqkFn1XAy2THjd3GuG4rYcnm4Vj`](https://explorer.solana.com/address/88gSFV252GXbvTjRCEqkFn1XAy2THjd3GuG4rYcnm4Vj?cluster=devnet) |
+| Close grace period | 1 minute — draw resolved 07:17:27 UTC, entries closable from 07:18:27 UTC |
+| Verifier (rent refund destination) | `48xCRkzcHFxtztQm1LtRk1JHcQJDSVEWAEDZRpYxK6Y5` |
+| Participant 0 | `Hgkif6oRjgsHdZnXPd9DizCiXZWezqNFacZRF2zc1R3P` — **won**, paid |
+| Participant 1 | `EMQm5y9rMEi6RPHG74p2MM39tc4ZL2RXvobvEQndtFtg` |
+| Participant 2 | `BDPDecNJJTEGGyZYpH7yChgwNENHjUtnFjZtTYodYAYm` — **won**, paid |
+| `close_entry` ×3 | [`39rXcuvzRRSwFxp1LfcqFe4atgJjQBW8e5FYu5KG3ZZuQSfQ2hhV7mFwPF9TLVF1nxQ6T7fHdiK9gi7VjuypDUiX`](https://explorer.solana.com/tx/39rXcuvzRRSwFxp1LfcqFe4atgJjQBW8e5FYu5KG3ZZuQSfQ2hhV7mFwPF9TLVF1nxQ6T7fHdiK9gi7VjuypDUiX?cluster=devnet) |
+
+`scripts/close-entries.mjs` refused while the minute was still running, then closed all three
+entries in one transaction once it had passed. The verifier's balance rose by exactly the three
+deposits (3,749,040 lamports) while the cranker paid the fee. All three entry accounts are gone, and
+each participant can still check their entry from its join record:
+
+```bash
+node scripts/verify-campaign.mjs 88gSFV252GXbvTjRCEqkFn1XAy2THjd3GuG4rYcnm4Vj EMQm5y9rMEi6RPHG74p2MM39tc4ZL2RXvobvEQndtFtg
+```
+
 ### How winners actually get paid
 
 `claim_prize` is a separate instruction from the draw itself, and it's worth understanding why:
@@ -187,7 +212,7 @@ does it from public chain data alone.
   (`ENTRY_CLOSE_GRACE_PERIOD`, see `architecture.md` → Configuration). The devnet deployment is a
   testing build with a 60-second minimum instead, so the whole lifecycle can be tried in minutes.
 - **Then it can be closed, to return its rent.** An entry account holds a rent deposit of about
-  0.0017 SOL, paid by the verifier when the participant joined. `close_entry` returns it to the
+  0.00125 SOL, paid by the verifier when the participant joined. `close_entry` returns it to the
   verifier and nowhere else; the program fixes the destination. It's a permissionless crank like
   the draw and payouts: `node scripts/close-entries.mjs <campaign>`. A winning entry can't be
   closed until its prize is paid (`PrizeNotClaimed`).

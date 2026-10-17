@@ -135,7 +135,7 @@ As built (M1), the draw is two permissionless instructions: `request_draw` commi
 
 ### `close_entry` instruction
 
-Returns an entry account's rent deposit (~0.0017 SOL) once nobody needs the live account any more. Without it, every entry's deposit stays locked forever and the verifier pays it for every entrant: about 1.7 SOL per 1,000 entries.
+Returns an entry account's rent deposit (~0.00125 SOL) once nobody needs the live account any more. Without it, every entry's deposit stays locked forever and the verifier pays it for every entrant: about 1.25 SOL per 1,000 entries.
 
 - **Permissionless crank**, like the draw and payouts (`scripts/close-entries.mjs`). The refund destination is fixed to `campaign.verifier`, the account that paid the rent in `join_campaign`, whoever submits it.
 - **Never while participants wait:** rejected unless `campaign.state == completed` (`DrawNotCompleted`).
