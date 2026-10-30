@@ -127,6 +127,12 @@ function RootShell({ children }: { children: ReactNode }) {
     <html lang="en">
       <head>
         <HeadContent />
+        {/* Cloudflare Web Analytics; one y09.space site covers every subdomain. */}
+        <script
+          defer
+          src="https://static.cloudflareinsights.com/beacon.min.js"
+          data-cf-beacon='{"token": "02029f9bcab743a6895c19fc95850d6f"}'
+        />
       </head>
       <body>
         {children}
