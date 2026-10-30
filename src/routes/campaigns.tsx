@@ -3,6 +3,7 @@ import { queryOptions, useSuspenseQuery } from "@tanstack/react-query";
 import { listEvents } from "@/lib/events.functions";
 import { EventCard } from "@/components/event-card";
 import { PRODUCT_NAME } from "@/lib/product";
+import { errorMessage } from "@/lib/utils";
 
 const eventsQuery = queryOptions({
   queryKey: ["events"],
@@ -24,7 +25,9 @@ export const Route = createFileRoute("/campaigns")({
   loader: ({ context }) => context.queryClient.ensureQueryData(eventsQuery),
   component: Campaigns,
   errorComponent: ({ error }) => (
-    <div className="mx-auto max-w-3xl px-6 py-20 text-center text-destructive">{error.message}</div>
+    <div className="mx-auto max-w-3xl px-6 py-20 text-center text-destructive">
+      {errorMessage(error)}
+    </div>
   ),
 });
 

@@ -1,6 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { lazy, Suspense } from "react";
 import { ClientOnly } from "@/components/client-only";
+import { errorMessage } from "@/lib/utils";
 
 const OrganizerManageClient = lazy(() =>
   import("@/components/organizer-manage-client").then((m) => ({
@@ -16,7 +17,7 @@ export const Route = createFileRoute("/organizer/$id")({
   component: ManageRoute,
   errorComponent: ({ error }) => (
     <div className="mx-auto max-w-2xl px-6 py-16 text-center text-destructive">
-      <p className="text-sm whitespace-pre-wrap">{error.message}</p>
+      <p className="text-sm whitespace-pre-wrap">{errorMessage(error)}</p>
     </div>
   ),
 });

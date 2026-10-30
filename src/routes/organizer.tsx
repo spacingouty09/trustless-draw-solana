@@ -1,5 +1,11 @@
-import { createFileRoute, Outlet, useRouter } from "@tanstack/react-router";
+import {
+  createFileRoute,
+  Outlet,
+  useRouter,
+  type ErrorComponentProps,
+} from "@tanstack/react-router";
 import { PRODUCT_NAME } from "@/lib/product";
+import { errorMessage } from "@/lib/utils";
 
 export const Route = createFileRoute("/organizer")({
   head: () => ({
@@ -12,12 +18,14 @@ export const Route = createFileRoute("/organizer")({
   errorComponent: OrganizerError,
 });
 
-function OrganizerError({ error, reset }: { error: Error; reset: () => void }) {
+function OrganizerError({ error, reset }: ErrorComponentProps) {
   const router = useRouter();
   return (
     <div className="mx-auto max-w-2xl px-6 py-16 text-center">
       <h1 className="text-xl font-semibold text-destructive">Organizer error</h1>
-      <p className="mt-3 whitespace-pre-wrap text-sm text-muted-foreground">{error.message}</p>
+      <p className="mt-3 whitespace-pre-wrap text-sm text-muted-foreground">
+        {errorMessage(error)}
+      </p>
       <button
         type="button"
         onClick={() => {

@@ -7,6 +7,7 @@ import { JoinForm } from "@/components/join-form";
 import { WinnersPanel } from "@/components/winners-panel";
 import { Countdown } from "@/components/countdown";
 import { PRODUCT_NAME } from "@/lib/product";
+import { errorMessage } from "@/lib/utils";
 
 const eventQuery = (id: string) =>
   queryOptions({
@@ -27,7 +28,7 @@ export const Route = createFileRoute("/event/$id")({
   component: EventPage,
   errorComponent: ({ error }) => (
     <div className="mx-auto max-w-2xl px-6 py-20 text-center">
-      <p className="text-destructive">{error.message}</p>
+      <p className="text-destructive">{errorMessage(error)}</p>
       <Link
         to="/campaigns"
         className="mt-4 inline-block text-sm text-muted-foreground hover:text-foreground"
